@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OmniSeek AI Lab v6.0</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <style>
+        :root { --bg: #020617; --accent: #3b82f6; --glass: rgba(15, 23, 42, 0.8); }
+        body { background: var(--bg); color: #f1f5f9; font-family: 'Plus Jakarta Sans', sans-serif; overflow-x: hidden; }
+        
+        canvas#network { position: fixed; top: 0; left: 0; z-index: -1; opacity: 0.5; }
+        
+        .glass { 
+            background: var(--glass); backdrop-filter: blur(24px); 
+            border: 1px solid rgba(255, 255, 255, 0.08); 
+            box-shadow: 0 10px 40px -10px rgba(0,0,0,0.5); 
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .glass:hover { border-color: var(--accent); transform: translateY(-4px); box-shadow: 0 0 25px rgba(59,130,246,0.15); }
+
+        .ai-avatar { width: 42px; height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-weight: 800; }
+        
+        @keyframes streamIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .reveal { animation: streamIn 0.5s ease forwards; }
+
+        /* Agreement Meter Animation */
+        .meter-fill { transition: width 2s cubic-bezier(0.65, 0, 0.35, 1); }
+        
+        /* Thinking Indicator */
+        .dot-flashing { position: relative; width: 6px; height: 6px; border-radius: 5px; background-color: var(--accent); animation: dot-flashing 1s infinite linear alternate; }
+        @keyframes dot-flashing { 0% { opacity: 0.2; } 100% { opacity: 1; } }
+    </style>
+</head>
+<body class="p-4 md:p-10">
+
+<canvas id="network"></canvas>
+
+<div class="max-w-7xl mx-auto">
+    <header class="text-center mb-10">
+        <h1 class="text-5xl md:text-7xl font-black mb-3 bg-gradient-to-r from-blue-400 via-cyan-400 to-indigo-500 text-transparent bg-clip-text tracking-tighter">
+            Atanu <span class="text-white">Lab</span>
+        </h1>
+        <div class="flex justify-center gap-4 text-[10px] font-bold tracking-widest text-slate-500 uppercase">
+            <span>Neural Synthesis</span> • <span>Cross-Model Reasoning</span> • <span>v6.0</span>
+        </div>
+    </header>
+
+    <div class="max-w-3xl mx-auto mb-8 relative">
+        <div class="glass flex items-center p-2 rounded-3xl border-white/10 group focus-within:border-blue-500/50">
+            <span class="pl-5 text-xl opacity-50">/</span>
+            <input id="query" type="text" placeholder="Type a topic and press Enter..." 
+                class="w-full bg-transparent p-4 outline-none text-lg font-light">
+            <button onclick="deepSearch()" class="bg-blue-600 hover:bg-blue-400 text-white px-8 py-4 rounded-2xl font-bold transition-all transform active:scale-95 shadow-lg shadow-blue-500/20">
+                Seek Intelligence
+            </button>
+        </div>
+        <div class="flex gap-4 mt-4 justify-center text-xs text-slate-500">
+            <span class="cursor-pointer hover:text-blue-400" onclick="quickFill('Quantum Computing')">#Quantum</span>
+            <span class="cursor-pointer hover:text-blue-400" onclick="quickFill('SpaceX Starship')">#Aerospace</span>
+            <span class="cursor-pointer hover:text-blue-400" onclick="quickFill('Neuralink Progress')">#Biotech</span>
+        </div>
+    </div>
+
+    <div id="activityBox" class="max-w-2xl mx-auto mb-10 hidden">
+        <div class="glass p-4 rounded-2xl border-blue-500/20 bg-blue-500/5">
+            <div id="activityLog" class="font-mono text-[10px] text-blue-300 space-y-1"></div>
+        </div>
+    </div>
+
+    <div id="consensusArea" class="max-w-4xl mx-auto mb-10"></div>
+    <div id="resultsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"></div>
+
+    <div id="followUpArea" class="mt-12 max-w-3xl mx-auto hidden text-center">
+        <h4 class="text-slate-500 text-xs font-bold uppercase tracking-widest mb-4">Explore Further</h4>
+        <div id="followUpButtons" class="flex flex-wrap justify-center gap-3"></div>
+    </div>
+</div>
+
+<script>
+    const MODELS = [
+        { name: "GPT-5.3", brand: "OpenAI", init: "G", color: "#10a37f", activity: "Parsing semantic vectors..." },
+        { name: "Gemini Pro", brand: "Google", init: "M", color: "#4285f4", activity: "Cross-referencing multimodal data..." },
+        { name: "Claude 3.5", brand: "Anthropic", init: "C", color: "#d97706", activity: "Evaluating constitutional constraints..." },
+        { name: "DeepSeek R1", brand: "DeepSeek", init: "D", color: "#6366f1", activity: "Optimizing reasoning chains..." },
+        { name: "Perplexity", brand: "Search", init: "P", color: "#2dd4bf", activity: "Indexing real-time web citations..." },
+        { name: "Llama 3", brand: "Meta", init: "L", color: "#0668E1", activity: "Benchmarking parameter efficiency..." }
+    ];
+
+    const TEMPLATES = {
+        technical: "From a systems architecture perspective, {topic} relies on decentralized high-throughput layers.",
+        risk: "Critical risk assessment of {topic} highlights significant vectors for data exfiltration and bias.",
+        future: "By 2030, {topic} is projected to achieve a 200% increase in autonomous processing capability.",
+        market: "Institutional investors are shifting capital toward {topic} startups, marking a 40% QoQ growth."
+    };
+
+    // Keyboard Shortcuts
+    document.addEventListener("keydown", e => {
+        if(e.key === "Enter") deepSearch();
+        if(e.key === "/") { e.preventDefault(); document.getElementById("query").focus(); }
+    });
+
+    function quickFill(text) { document.getElementById("query").value = text; deepSearch(); }
+
+    async function streamText(el, text) {
+        el.innerHTML = "";
+        for(let i=0; i < text.length; i++) {
+            el.innerHTML += text[i];
+            await new Promise(r => setTimeout(r, 12));
+        }
+    }
+
+    async function deepSearch() {
+        const q = document.getElementById('query').value;
+        if(!q) return;
+
+        const grid = document.getElementById('resultsGrid');
+        const consensus = document.getElementById('consensusArea');
+        const activity = document.getElementById('activityBox');
+        const log = document.getElementById('activityLog');
+        
+        grid.innerHTML = ''; consensus.innerHTML = '';
+        activity.classList.remove('hidden');
+        log.innerHTML = "";
+
+        // 1. Simulate Activity Log
+        for(let m of MODELS) {
+            const entry = document.createElement('div');
+            entry.innerHTML = `<span class="opacity-50">>></span> ${m.name} is ${m.activity}`;
+            log.prepend(entry);
+            await new Promise(r => setTimeout(r, 400));
+        }
+
+        activity.classList.add('hidden');
+
+        // 2. Prepare Data
+        let results = MODELS.map(m => ({
+            ...m,
+            score: (Math.random() * 15 + 83).toFixed(1),
+            text: Object.values(TEMPLATES)[Math.floor(Math.random()*4)].replace("{topic}", q)
+        }));
+
+        // 3. Shuffle Animate
+        results.sort(() => Math.random() - 0.5);
+        renderGrid(results, true); // Show in shuffle mode
+        
+        await new Promise(r => setTimeout(r, 1000)); // Wait for "calculation"
+        
+        // 4. Final Ranking
+        results.sort((a,b) => b.score - a.score);
+        renderGrid(results, false);
+        renderConsensus(results, q);
+        renderFollowUps(q);
+    }
+
+    function renderConsensus(results, query) {
+        const avg = (results.reduce((a,b) => a + parseFloat(b.score), 0) / results.length).toFixed(1);
+        const area = document.getElementById('consensusArea');
+        area.innerHTML = `
+            <div class="glass p-8 rounded-3xl mb-10 border border-blue-500/30 reveal relative overflow-hidden">
+                <div class="absolute top-0 right-0 p-6 text-right">
+                    <div class="text-[10px] font-bold text-blue-500 uppercase tracking-widest mb-1">Agreement Level</div>
+                    <div class="text-3xl font-black text-white">${avg}%</div>
+                </div>
+                <h3 class="text-blue-400 font-bold mb-4 flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-blue-500 animate-ping"></span> AI CONSENSUS
+                </h3>
+                <p class="text-xl font-light text-slate-200 max-w-2xl leading-relaxed">
+                    Most models agree that <span class="text-white font-semibold">"${query}"</span> is primarily driven by 
+                    evolving neural efficiency and market-ready scalability.
+                </p>
+                <div class="mt-6 w-full bg-white/5 h-1.5 rounded-full overflow-hidden">
+                    <div class="meter-fill bg-blue-500 h-full" style="width: 0%"></div>
+                </div>
+            </div>
+        `;
+        setTimeout(() => area.querySelector('.meter-fill').style.width = avg + '%', 100);
+    }
+
+    function renderGrid(results, isShuffling) {
+        const grid = document.getElementById('resultsGrid');
+        grid.innerHTML = '';
+        
+        results.forEach((res, i) => {
+            const card = document.createElement('div');
+            card.className = "glass p-6 rounded-3xl reveal flex flex-col";
+            card.innerHTML = `
+                <div class="flex justify-between items-start mb-6">
+                    <div class="flex items-center gap-3">
+                        <div class="ai-avatar" style="background:${res.color}">${res.init}</div>
+                        <div>
+                            <h4 class="font-bold text-white text-sm">${res.name}</h4>
+                            <p class="text-[10px] text-slate-500 uppercase font-bold tracking-tighter">${res.brand}</p>
+                        </div>
+                    </div>
+                    <div class="text-xs font-mono ${isShuffling ? 'animate-pulse text-slate-500' : 'text-blue-400'}">
+                        ${isShuffling ? 'RANKING...' : 'MATCH ' + res.score + '%'}
+                    </div>
+                </div>
+                <p class="aiText text-sm text-slate-300 leading-relaxed font-light mb-6 min-h-[60px]"></p>
+                <div class="mt-auto pt-4 border-t border-white/5 flex justify-between items-center">
+                    <span class="text-[10px] text-slate-600 font-bold uppercase tracking-widest">Confidence Index</span>
+                    <button class="text-blue-500 text-[10px] font-black uppercase hover:underline">Sources</button>
+                </div>
+            `;
+            grid.appendChild(card);
+            if(!isShuffling) streamText(card.querySelector('.aiText'), res.text);
+            else card.querySelector('.aiText').innerHTML = "Optimizing data pathways for query synthesis...";
+        });
+    }
+
+    function renderFollowUps(q) {
+        const area = document.getElementById('followUpArea');
+        const container = document.getElementById('followUpButtons');
+        area.classList.remove('hidden');
+        container.innerHTML = "";
+        
+        const questions = [`Future of ${q}?`, `Risks in ${q}?`, `Leading experts on ${q}`];
+        questions.forEach(txt => {
+            const b = document.createElement('button');
+            b.className = "bg-white/5 border border-white/10 px-5 py-2.5 rounded-xl text-xs hover:bg-blue-500 hover:text-white transition-all";
+            b.innerText = txt;
+            b.onclick = () => quickFill(txt);
+            container.appendChild(b);
+        });
+    }
+
+    // Advanced Background Network
+    const canvas = document.getElementById("network");
+    const ctx = canvas.getContext("2d");
+    let pts = [];
+
+    function init() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        pts = [];
+        for(let i=0; i<80; i++) pts.push({
+            x: Math.random() * canvas.width,
+            y: Math.random() * canvas.height,
+            vx: (Math.random() - 0.5) * 0.4,
+            vy: (Math.random() - 0.5) * 0.4
+        });
+    }
+
+    function draw() {
+        ctx.clearRect(0,0,canvas.width, canvas.height);
+        for(let i=0; i<pts.length; i++) {
+            let p = pts[i];
+            p.x += p.vx; p.y += p.vy;
+            if(p.x<0 || p.x>canvas.width) p.vx*=-1;
+            if(p.y<0 || p.y>canvas.height) p.vy*=-1;
+            
+            ctx.fillStyle = "rgba(59,130,246,0.2)";
+            ctx.beginPath(); ctx.arc(p.x, p.y, 1.5, 0, Math.PI*2); ctx.fill();
+
+            for(let j=i+1; j<pts.length; j++) {
+                let p2 = pts[j];
+                let d = Math.sqrt((p.x-p2.x)**2 + (p.y-p2.y)**2);
+                if(d < 120) {
+                    ctx.strokeStyle = `rgba(59,130,246,${0.15 * (1 - d/120)})`;
+                    ctx.lineWidth = 0.5;
+                    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+                }
+            }
+        }
+        requestAnimationFrame(draw);
+    }
+
+    window.addEventListener('resize', init);
+    init(); draw();
+</script>
+
+</body>
+</html>
